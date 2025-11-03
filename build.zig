@@ -432,14 +432,16 @@ fn addPythonExe(
 ) *std.Build.Step.Compile {
     const exe = b.addExecutable(.{
         .name = args.name,
-        .target = target,
-        .optimize = optimize,
+        .root_module = b.createModule(.{
+            .target = target,
+            .optimize = optimize,
+        }),
     });
 
     switch (args.pyconfig.version) {
         .@"3.11.13" => {
             // workaround dictobject.c memcpy alignment issue
-            exe.root_module.sanitize_c = false;
+            exe.root_module.sanitize_c = .off;
         },
         .@"3.12.11" => {},
     }
@@ -1235,7 +1237,7 @@ fn addPyconfig(
     };
 
     const config_header = b.addConfigHeader(.{
-        .style = .{ .autoconf = upstream.path("pyconfig.h.in") },
+        .style = .{ .autoconf_at = upstream.path("pyconfig.h.in") },
         .include_path = "pyconfig.h",
     }, .{
         .ALIGNOF_LONG = 8,

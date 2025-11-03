@@ -10,6 +10,8 @@ result: ?Result = null,
 include_dirs: std.ArrayListUnmanaged(std.Build.Module.IncludeDir) = .{},
 link_objects: std.ArrayListUnmanaged(std.Build.Module.LinkObject) = .{},
 
+const array_list = @import("std").array_list;
+
 const Result = union(enum) {
     pass,
     fail: struct {
@@ -146,7 +148,7 @@ fn make(step: *std.Build.Step, options: std.Build.Step.MakeOptions) anyerror!voi
     const source_path = check.source_path.getPath2(b, step);
 
     const result = blk: {
-        var zig_args: std.ArrayList([]const u8) = .init(b.allocator);
+        var zig_args = try std.array_list.Managed([]const u8).initCapacity(b.allocator, 0);
         defer zig_args.deinit();
         try zig_args.append(b.graph.zig_exe);
         try zig_args.append(switch (check.kind) {
@@ -173,6 +175,9 @@ fn make(step: *std.Build.Step, options: std.Build.Step.MakeOptions) anyerror!voi
                             .@"test" => return step.fail("cannot link with a test", .{}),
                             .obj => {
                                 try zig_args.append(other.getEmittedBin().getPath2(b, step));
+                            },
+                            .test_obj => {
+                                // try zig_args.append(other.getEmittedBin().getPath2(b, step));
                             },
                             .lib => {
                                 const other_produces_implib = other.producesImplib();
@@ -248,7 +253,7 @@ fn make(step: *std.Build.Step, options: std.Build.Step.MakeOptions) anyerror!voi
                 .undeclared_identifier_count = undeclared_identifier_count,
             } };
         },
-        inline else => return step.fail("zig {}", .{fmtTerm(result.term)}),
+        inline else => return step.fail("zig {f}", .{fmtTerm(result.term)}),
     }
 }
 
@@ -263,20 +268,22 @@ fn dependsOn(asking: *std.Build.Step, candidate: *std.Build.Step) bool {
 fn getGeneratedFilePath(compile: *std.Build.Step.Compile, comptime tag_name: []const u8, asking_step: ?*std.Build.Step) []const u8 {
     const maybe_path: ?*std.Build.GeneratedFile = @field(compile, tag_name);
 
+    var stderr_buffer: [1024]u8 = undefined;
+    var stderr_writer = std.fs.File.stderr().writer(&stderr_buffer);
+    const stderr = &stderr_writer.interface;
+
     const generated_file = maybe_path orelse {
         std.debug.lockStdErr();
-        const stderr = std.io.getStdErr();
 
-        std.Build.dumpBadGetPathHelp(&compile.step, stderr, compile.step.owner, asking_step) catch {};
+        std.Build.dumpBadGetPathHelp(&compile.step, stderr, .detect(.stderr()), compile.step.owner, asking_step) catch {};
 
         @panic("missing emit option for " ++ tag_name);
     };
 
     const path = generated_file.path orelse {
         std.debug.lockStdErr();
-        const stderr = std.io.getStdErr();
 
-        std.Build.dumpBadGetPathHelp(&compile.step, stderr, compile.step.owner, asking_step) catch {};
+        std.Build.dumpBadGetPathHelp(&compile.step, stderr, .detect(.stderr()), compile.step.owner, asking_step) catch {};
 
         @panic(tag_name ++ " is null. Is there a missing step dependency?");
     };
@@ -284,25 +291,22 @@ fn getGeneratedFilePath(compile: *std.Build.Step.Compile, comptime tag_name: []c
     return path;
 }
 
-fn fmtTerm(term: ?std.process.Child.Term) std.fmt.Formatter(formatTerm) {
+fn fmtTerm(term: ?std.process.Child.Term) std.fmt.Alt(?std.process.Child.Term, formatTerm) {
     return .{ .data = term };
 }
-fn formatTerm(
-    term: ?std.process.Child.Term,
-    comptime fmt: []const u8,
-    options: std.fmt.FormatOptions,
-    writer: anytype,
-) !void {
-    _ = fmt;
-    _ = options;
+pub fn formatTerm(term: ?std.process.Child.Term, w: *std.io.Writer) !void {
     if (term) |t| switch (t) {
-        .Exited => |code| try writer.print("exited with code {}", .{code}),
-        .Signal => |sig| try writer.print("terminated with signal {}", .{sig}),
-        .Stopped => |sig| try writer.print("stopped with signal {}", .{sig}),
-        .Unknown => |code| try writer.print("terminated for unknown reason with code {}", .{code}),
+        .Exited => |code| try w.print("exited with code {}", .{code}),
+        .Signal => |sig| try w.print("terminated with signal {}", .{sig}),
+        .Stopped => |sig| try w.print("stopped with signal {}", .{sig}),
+        .Unknown => |code| try w.print(
+            "terminated for unknown reason with code {}",
+            .{code}
+        ),
     } else {
-        try writer.writeAll("exited with any code");
+        try w.writeAll("exited with any code");
     }
 }
 
+const Writer = std.Io.Writer;
 const std = @import("std");
