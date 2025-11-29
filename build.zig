@@ -80,7 +80,7 @@ pub fn build(b: *std.Build) !void {
         .openssl = if (ssl_enabled) (if (b.lazyDependency("openssl", .{
             .target = target,
             .optimize = optimize,
-        })) |dep| dep.artifact("openssl") else null) else null,
+        })) |dep| dep.artifact("ssl") else null) else null,
     };
 
     const makesetup_host = addMakesetup(b, version, upstream, libs_host, .{
@@ -1761,7 +1761,7 @@ fn ci(
             .openssl = if (ssl_enabled and ci_target.ssl) (if (b.lazyDependency("openssl", .{
                 .target = target,
                 .optimize = optimize,
-            })) |dep| dep.artifact("openssl") else null) else null,
+            })) |dep| dep.artifact("ssl") else null) else null,
         };
         const makesetup = addMakesetup(b, version, upstream, libs, .{
             .os_tag = target.result.os.tag,
